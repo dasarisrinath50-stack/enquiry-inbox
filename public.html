@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Customer Enquiry Inbox — Public</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #0b1220; color: #e8eefc; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 28px 16px 64px; }
+    .card { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 18px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p { margin: 0 0 16px; color: rgba(232,238,252,.85); }
+    label { display:block; margin: 12px 0 6px; font-size: 13px; color: rgba(232,238,252,.85); }
+    input, textarea {
+      width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.25); color: #e8eefc;
+      outline: none;
+    }
+    textarea { min-height: 120px; resize: vertical; }
+    .row { display:flex; gap: 12px; flex-wrap: wrap; }
+    .row > div { flex: 1 1 260px; }
+    button {
+      margin-top: 14px; padding: 10px 14px; border-radius: 12px; border: 0;
+      background: #7aa7ff; color: #071022; font-weight: 700; cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .msg { margin-top: 12px; padding: 10px 12px; border-radius: 12px; display:none; }
+    .ok { display:block; background: rgba(0,255,170,0.12); border: 1px solid rgba(0,255,170,0.25); }
+    .err { display:block; background: rgba(255,80,80,0.12); border: 1px solid rgba(255,80,80,0.25); }
+    .tiny { margin-top: 10px; font-size: 12px; color: rgba(232,238,252,.7); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Contact Us</h1>
+      <p>Send a quick enquiry. Our team will respond ASAP.</p>
+
+      <form id="enquiryForm">
+        <div class="row">
+          <div>
+            <label for="name">Full name</label>
+            <input id="name" autocomplete="name" required minlength="2" maxlength="80" />
+          </div>
+          <div>
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="email" required maxlength="120" />
+          </div>
+        </div>
+
+        <label for="message">Message</label>
+        <textarea id="message" required minlength="10" maxlength="2000"
+          placeholder="Describe your question or issue..."></textarea>
+
+        <button id="submitBtn" type="submit">Submit enquiry</button>
+        <div id="feedback" class="msg"></div>
+
+        <div class="tiny">
+          Note: This public page can submit enquiries, but cannot view them (staff-only).
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+    import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyBeXmh4bwharncRfRxqUPtZvJKg3EMA31c",
+        authDomain: "customer-enquiry-inbox-513c3.firebaseapp.com",
+        projectId: "customer-enquiry-inbox-513c3",
+        storageBucket: "customer-enquiry-inbox-513c3.firebasestorage.app",
+        messagingSenderId: "555504674126",
+        appId: "1:555504674126:web:5716480dc0afc041caaa1f"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const form = document.getElementById("enquiryForm");
+    const submitBtn = document.getElementById("submitBtn");
+    const feedback = document.getElementById("feedback");
+
+    function showMsg(type, text) {
+      feedback.className = "msg " + (type === "ok" ? "ok" : "err");
+      feedback.textContent = text;
+      feedback.style.display = "block";
+    }
+
+    function isValidEmail(email) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const name = document.getElementById("name").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const message = document.getElementById("message").value.trim();
+
+      feedback.style.display = "none";
+
+      if (name.length < 2) return showMsg("err", "Name must be at least 2 characters.");
+      if (!isValidEmail(email)) return showMsg("err", "Please enter a valid email.");
+      if (message.length < 10) return showMsg("err", "Message must be at least 10 characters.");
+
+      submitBtn.disabled = true;
+
+      try {
+        await addDoc(collection(db, "enquiries"), {
+          name,
+          email,
+          message,
+          status: "New",
+          internalNotes: "",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          resolvedAt: null
+        });
+
+        form.reset();
+        showMsg("ok", "Enquiry has been submitted.");
+      } catch (err) {
+        console.error(err);
+        showMsg("err", "Submission failed. Try again.");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

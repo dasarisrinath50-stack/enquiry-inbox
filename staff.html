@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Customer Enquiry Inbox — Staff</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #071018; color: #e8eefc; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 22px 16px 64px; }
+    .top { display:flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .card { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 16px; }
+    h1 { margin: 0; font-size: 20px; }
+    .muted { color: rgba(232,238,252,.75); font-size: 13px; }
+    .grid { display:grid; grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
+    .login { max-width: 520px; }
+    label { display:block; margin: 10px 0 6px; font-size: 13px; color: rgba(232,238,252,.85); }
+    input, textarea, select {
+      width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.25); color: #e8eefc; outline: none;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    button {
+      padding: 9px 12px; border-radius: 12px; border: 0; background: #7aa7ff; color: #071022; font-weight: 700; cursor: pointer;
+    }
+    button.secondary { background: rgba(255,255,255,0.10); color: #e8eefc; border: 1px solid rgba(255,255,255,0.14); }
+    button:disabled { opacity:.6; cursor:not-allowed; }
+    .row { display:flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.18); }
+    .list { display:grid; gap: 12px; }
+    .item { display:grid; gap: 10px; }
+    .meta { display:flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+    .msg { padding: 10px 12px; border-radius: 12px; display:none; margin-top: 10px; }
+    .ok { display:block; background: rgba(0,255,170,0.12); border: 1px solid rgba(0,255,170,0.25); }
+    .err { display:block; background: rgba(255,80,80,0.12); border: 1px solid rgba(255,80,80,0.25); }
+    .tiny { font-size: 12px; color: rgba(232,238,252,.7); }
+    .split { display:grid; grid-template-columns: 1.2fr .8fr; gap: 12px; }
+    @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Staff Inbox</h1>
+        <div class="muted">Real-time triage and resolution workflow (Firestore).</div>
+      </div>
+      <div class="row">
+        <span id="authState" class="pill">Not signed in</span>
+        <button id="signOutBtn" class="secondary" style="display:none;">Sign out</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card login" id="loginCard">
+        <h2 style="margin:0 0 6px; font-size:16px;">Staff login</h2>
+        <div class="tiny">
+          Marker credentials (as required):<br/>
+          Email: <b>staff@nci-demo.com</b> &nbsp; Password: <b>StrongPassword123!</b><br/>
+          (Replace with your real Firebase Auth user.)
+        </div>
+
+        <label>Email</label>
+        <input id="email" type="email" placeholder="staff@company.com" />
+
+        <label>Password</label>
+        <input id="password" type="password" placeholder="••••••••" />
+
+        <div class="row" style="margin-top:12px;">
+          <button id="loginBtn">Sign in</button>
+          <span class="tiny muted">Staff-only (protected by Firebase Auth + Firestore rules).</span>
+        </div>
+
+        <div id="loginMsg" class="msg"></div>
+      </div>
+
+      <div class="card" id="appCard" style="display:none;">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <span class="pill" id="countPill">0 enquiries</span>
+            <span class="pill" id="openPill">0 open</span>
+            <span class="pill" id="resolvedPill">0 resolved</span>
+          </div>
+          <div class="tiny muted">Updates appear automatically (no refresh).</div>
+        </div>
+
+        <div style="height:12px;"></div>
+        <div id="list" class="list"></div>
+        <div id="empty" class="tiny muted" style="display:none;">No enquiries yet.</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+    import {
+      getFirestore, collection, query, orderBy, onSnapshot,
+      doc, updateDoc, serverTimestamp, deleteField
+    } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyBeXmh4bwharncRfRxqUPtZvJKg3EMA31c",
+        authDomain: "customer-enquiry-inbox-513c3.firebaseapp.com",
+        projectId: "customer-enquiry-inbox-513c3",
+        storageBucket: "customer-enquiry-inbox-513c3.firebasestorage.app",
+        messagingSenderId: "555504674126",
+        appId: "1:555504674126:web:5716480dc0afc041caaa1f"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const loginCard = document.getElementById("loginCard");
+    const appCard = document.getElementById("appCard");
+    const loginBtn = document.getElementById("loginBtn");
+    const signOutBtn = document.getElementById("signOutBtn");
+    const authState = document.getElementById("authState");
+    const loginMsg = document.getElementById("loginMsg");
+
+    const list = document.getElementById("list");
+    const empty = document.getElementById("empty");
+    const countPill = document.getElementById("countPill");
+    const openPill = document.getElementById("openPill");
+    const resolvedPill = document.getElementById("resolvedPill");
+
+    let unsubscribe = null;
+
+    function showLoginMsg(type, text) {
+      loginMsg.className = "msg " + (type === "ok" ? "ok" : "err");
+      loginMsg.textContent = text;
+      loginMsg.style.display = "block";
+    }
+
+    function fmtTs(ts) {
+      if (!ts) return "Pending timestamp…";
+      try { return ts.toDate().toLocaleString(); } catch { return "—"; }
+    }
+
+    loginBtn.addEventListener("click", async () => {
+      loginMsg.style.display = "none";
+      loginBtn.disabled = true;
+      try {
+        const email = document.getElementById("email").value.trim();
+        const password = document.getElementById("password").value;
+        if (!email || !password) throw new Error("Enter email and password.");
+        await signInWithEmailAndPassword(auth, email, password);
+        showLoginMsg("ok", "✅ Signed in.");
+      } catch (e) {
+        console.error(e);
+        showLoginMsg("err", "❌ Sign-in failed. Check credentials.");
+      } finally {
+        loginBtn.disabled = false;
+      }
+    });
+
+    signOutBtn.addEventListener("click", async () => {
+      await signOut(auth);
+    });
+
+    function startRealtimeInbox() {
+      if (unsubscribe) unsubscribe();
+
+      const q = query(collection(db, "enquiries"), orderBy("createdAt", "desc"));
+      unsubscribe = onSnapshot(q, (snap) => {
+        const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+        const total = docs.length;
+        const resolved = docs.filter(x => x.status === "Resolved").length;
+        const open = total - resolved;
+
+        countPill.textContent = `${total} enquiries`;
+        openPill.textContent = `${open} open`;
+        resolvedPill.textContent = `${resolved} resolved`;
+
+        list.innerHTML = "";
+        empty.style.display = total ? "none" : "block";
+
+        for (const item of docs) {
+          const el = document.createElement("div");
+          el.className = "card item";
+
+          const status = item.status || "New";
+          const notes = item.internalNotes || "";
+
+          el.innerHTML = `
+            <div class="meta">
+              <div><b>${escapeHtml(item.name || "Unknown")}</b> — ${escapeHtml(item.email || "")}</div>
+              <span class="pill">Created: ${fmtTs(item.createdAt)}</span>
+              <span class="pill">Status: <b>${escapeHtml(status)}</b></span>
+            </div>
+
+            <div class="split">
+              <div>
+                <div class="tiny muted" style="margin-bottom:6px;">Customer message</div>
+                <div style="white-space:pre-wrap; line-height:1.35;">${escapeHtml(item.message || "")}</div>
+              </div>
+
+              <div>
+                <label>Status</label>
+                <select data-role="status">
+                  ${["New","In Progress","Resolved"].map(s => `<option ${s===status?"selected":""}>${s}</option>`).join("")}
+                </select>
+
+                <label>Internal notes</label>
+                <textarea data-role="notes" placeholder="Add staff notes…">${escapeHtml(notes)}</textarea>
+
+                <div class="row" style="margin-top:10px;">
+                  <button data-role="save">Save update</button>
+                  <span class="tiny muted" data-role="saveMsg"></span>
+                </div>
+
+                <div class="tiny muted" style="margin-top:8px;">
+                  Updated: ${fmtTs(item.updatedAt)}<br/>
+                  Resolved at: ${item.resolvedAt ? fmtTs(item.resolvedAt) : "—"}
+                </div>
+              </div>
+            </div>
+          `;
+
+          const statusSel = el.querySelector('[data-role="status"]');
+          const notesArea = el.querySelector('[data-role="notes"]');
+          const saveBtn = el.querySelector('[data-role="save"]');
+          const saveMsg = el.querySelector('[data-role="saveMsg"]');
+
+          saveBtn.addEventListener("click", async () => {
+            saveBtn.disabled = true;
+            saveMsg.textContent = "Saving…";
+
+            try {
+              const newStatus = statusSel.value;
+              const newNotes = notesArea.value.trim();
+
+              const patch = {
+                status: newStatus,
+                internalNotes: newNotes,
+                updatedAt: serverTimestamp()
+              };
+
+              // If resolving now, set resolvedAt. If re-opening, clear it.
+              if (newStatus === "Resolved") patch.resolvedAt = serverTimestamp();
+              else patch.resolvedAt = deleteField();
+
+              await updateDoc(doc(db, "enquiries", item.id), patch);
+
+              saveMsg.textContent = "✅ Saved";
+              setTimeout(() => (saveMsg.textContent = ""), 1200);
+            } catch (e) {
+              console.error(e);
+              saveMsg.textContent = "❌ Failed";
+            } finally {
+              saveBtn.disabled = false;
+            }
+          });
+
+          list.appendChild(el);
+        }
+      }, (err) => {
+        console.error(err);
+        list.innerHTML = "";
+        empty.style.display = "block";
+        empty.textContent = "Could not load enquiries (check rules / auth).";
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"
+      }[m]));
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        authState.textContent = `Signed in: ${user.email}`;
+        signOutBtn.style.display = "inline-block";
+        loginCard.style.display = "none";
+        appCard.style.display = "block";
+        startRealtimeInbox();
+      } else {
+        authState.textContent = "Not signed in";
+        signOutBtn.style.display = "none";
+        loginCard.style.display = "block";
+        appCard.style.display = "none";
+        if (unsubscribe) unsubscribe();
+      }
+    });
+  </script>
+</body>
+</html>
